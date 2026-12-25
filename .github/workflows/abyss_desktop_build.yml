@@ -1,0 +1,56 @@
+name: Abyss Desktop (Tauri 2 + React 19) CI
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+    inputs:
+      build_tauri:
+        description: "Build native Tauri 2 installers (Windows/macOS/Linux)"
+        required: false
+        default: "false"
+
+permissions:
+  contents: write
+
+jobs:
+  web-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: TypeScript typecheck
+        run: ./node_modules/.bin/tsc --noEmit
+      - name: Vite production build
+        run: ./node_modules/.bin/vite build
+      - name: Upload built web dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: AbyssDesktop-WebDist
+          path: dist/
+
+  tauri-native:
+    if: github.event_name == 'workflow_dispatch'
+    needs: [web-check]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Linux WebKit2GTK deps
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - run: bun install --frozen-lockfile
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          args: ""
